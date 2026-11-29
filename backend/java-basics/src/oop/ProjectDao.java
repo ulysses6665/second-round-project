@@ -30,17 +30,34 @@ public class ProjectDao {
             }
         }
     }
+    //两列版本
     public boolean updateMoney(Connection conn, int projectId,
                                int availableDelta, int frozenDelta) throws SQLException {
         String sql = "UPDATE project SET "
                 + "project_available = project_available + ?, "
                 + "project_frozen    = project_frozen + ? "
                 + "WHERE project_id = ?";
-
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, availableDelta);
             ps.setInt(2, frozenDelta);
             ps.setInt(3, projectId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    // ②新增的三列版本
+    public boolean updateMoney(Connection conn, int projectId,
+                               int availableDelta, int frozenDelta, int usedDelta) throws SQLException {
+        String sql = "UPDATE project SET "
+                + "project_available = project_available + ?, "
+                + "project_frozen    = project_frozen + ?, "
+                + "project_used      = project_used + ? "
+                + "WHERE project_id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, availableDelta);
+            ps.setInt(2, frozenDelta);
+            ps.setInt(3, usedDelta);
+            ps.setInt(4, projectId);
             return ps.executeUpdate() == 1;
         }
     }
