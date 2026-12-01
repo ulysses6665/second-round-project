@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>经费审批演示</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+         margin: 0; padding: 30px; background: #f7f7f5; color: #1f1f1f; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: #6b6b66; font-size: 13px; margin-bottom: 22px; line-height: 1.6; }
+  code { background: #efeee9; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .card { background: #fff; border: 1px solid #e3e2dc; border-radius: 12px;
+          padding: 20px; margin-bottom: 18px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 14px; }
+  .pots { display: flex; gap: 12px; }
+  .pot { flex: 1; border: 1px solid #e3e2dc; border-radius: 10px; padding: 14px; }
+  .pot .label { font-size: 12px; color: #6b6b66; }
+  .pot .value { font-size: 24px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .pot.avail { border-color: #9fd8b8; } .pot.avail .value { color: #0f6e56; }
+  .pot.frozen { border-color: #f0c98a; } .pot.frozen .value { color: #854f0b; }
+  .pot.used { border-color: #d9d8d0; } .pot.used .value { color: #5f5e5a; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid #eeece6; text-align: left; vertical-align: middle; }
+  th { color: #6b6b66; font-weight: 500; }
+  .num { font-variant-numeric: tabular-nums; }
+  button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px;
+           border: 1px solid #cfcdc4; background: #fff; cursor: pointer; }
+  button:hover { background: #f2f1ec; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  button.primary:hover { background: #1a5fd0; }
+  input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid #cfcdc4;
+          border-radius: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .msg { margin-top: 14px; font-size: 13px; padding: 10px 12px; border-radius: 8px;
+         background: #f2f1ec; display: none; line-height: 1.5; }
+  .msg.ok { background: #e8f5ee; color: #085041; }
+  .msg.err { background: #fcecec; color: #791f1f; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #f1efe8; }
+  .tag.pending { background: #faeeda; color: #854f0b; }
+  .tag.approved { background: #e8f5ee; color: #0f6e56; }
+  .tag.other { background: #f4f3ef; color: #5f5e5a; }
+</style>
+</head>
+<body>
+
+<h1>经费审批演示</h1>
+<div class="sub">
+  页面地址：<code>http://localhost:8080/api/demo.html</code><br>
+  三个罐子加起来永远等于 1000。点一次按钮，后台会同时改钱和改申请单状态 —— 两件事拴在一根绳上。
+</div>
+
+<div class="card">
+  <h2>项目 1 的三个罐子</h2>
+  <div class="pots">
+    <div class="pot avail"><div class="label">能花（available）</div><div class="value" id="avail">—</div></div>
+    <div class="pot frozen"><div class="label">先占着（frozen）</div><div class="value" id="frozen">—</div></div>
+    <div class="pot used"><div class="label">已花掉（used）</div><div class="value" id="used">—</div></div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button id="refreshBtn">刷新</button>
+    <span style="font-size:12px;color:#6b6b66">数据来自 GET /api/projects/1 与 GET /api/applications</span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>新建一张申请单</h2>
+  <div class="row">
+    <input id="purpose" class="wide" value="传感器采购" placeholder="用途">
+    <input id="amount" type="number" value="600" style="width:100px" placeholder="金额">
+    <button class="primary" id="submitBtn">提交申请（冻结）</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>申请单</h2>
+  <table>
+    <thead><tr><th>编号</th><th>用途</th><th>申请</th><th>批准</th><th>状态</th><th>原因</th><th>操作</th></tr></thead>
+    <tbody id="apps"><tr><td colspan="7">加载中…</td></tr></tbody>
+  </table>
+  <div class="msg" id="msg"></div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function show(text, ok) {
+  const el = $('#msg');
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'err');
+  el.style.display = 'block';
+}
+
+async function call(url, method) {
+  const resp = await fetch(url, { method: method || 'GET' });
+  let data;
+  try { data = await resp.json(); }
+  catch (e) { throw new Error('返回不是 JSON，HTTP ' + resp.status); }
+  if (!resp.ok || data.ok === false) {
+    throw new Error(data.message || ('HTTP ' + resp.status));
+  }
+  return data;
+}
+
+function tagClass(status) {
+  if (status === 'PENDING_L1') return 'pending';
+  if (status === 'APPROVED') return 'approved';
+  return 'other';
+}
+
+async function refresh() {
+  const p = await call('projects/1');
+  $('#avail').textContent = p.available;
+  $('#frozen').textContent = p.frozen;
+  $('#used').textContent = p.used;
+
+  const list = await call('applications');
+  const tbody = $('#apps');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7">还没有申请单，先在上面新建一张</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(a => {
+    const id = a.applicationId;
+    return '<tr>'
+      + '<td>#' + id + '</td>'
+      + '<td>' + esc(a.purpose) + '</td>'
+      + '<td class="num">' + a.applyAmount + '</td>'
+      + '<td class="num">' + a.approveAmount + '</td>'
+      + '<td><span class="tag ' + tagClass(a.status) + '">' + esc(a.status) + '</span></td>'
+      + '<td>' + esc(a.reason || '—') + '</td>'
+      + '<td><div class="row">'
+      + '<input type="number" id="amt-' + id + '" value="' + a.applyAmount + '" style="width:78px" title="批准金额">'
+      + '<button data-act="approve" data-id="' + id + '">批准</button>'
+      + '<button data-act="reject" data-id="' + id + '">拒绝</button>'
+      + '<button data-act="cancel" data-id="' + id + '">取消</button>'
+      + '</div></td></tr>';
+  }).join('');
+}
+
+$('#refreshBtn').addEventListener('click', () =>
+  refresh().catch(e => show(e.message, false)));
+
+$('#submitBtn').addEventListener('click', async () => {
+  const purpose = $('#purpose').value.trim();
+  const amount = $('#amount').value;
+  try {
+    const d = await call('applications?projectId=1&memberId=1&purpose='
+      + encodeURIComponent(purpose) + '&amount=' + encodeURIComponent(amount), 'POST');
+    show(d.message, true);
+    await refresh();
+  } catch (e) { show(e.message, false); }
+});
+
+$('#apps').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const act = btn.dataset.act;
+  let url = 'applications/' + id + '/' + act;
+  if (act === 'approve') {
+    url += '?amount=' + encodeURIComponent($('#amt-' + id).value);
+  } else {
+    const r = prompt(act === 'reject' ? '拒绝原因：' : '取消原因：', '计划变更');
+    if (r === null) return;
+    url += '?reason=' + encodeURIComponent(r);
+  }
+  try {
+    const d = await call(url, 'POST');
+    show(d.message, true);
+  } catch (err) {
+    show(err.message, false);
+  }
+  await refresh().catch(e => show(e.message, false));
+});
+
+refresh().catch(e => show(e.message, false));
+</script>
+</body>
+</html>
