@@ -3,7 +3,8 @@
 member	id 主键自增、name、gender、college、student_id、role
 project	id、name、total、available、frozen、used（四列金额都是 DECIMAL(12,2)）
 project_member	id、project_id、member_id（两个外键，多对多）
-application	id、project_id、member_id、purpose、apply_amount、approve_amount、settled_amount、status、reason
+application	id、project_id、member_id、purpose、apply_amount、approve_amount、settled_amount、status、reason、
+		approval_route（ONE_LEVEL/TWO_LEVEL）、l1_approver_id、l2_approver_id
 建表顺序：先建 member、project，再建 project_member、application（有外键的要在后面）。
  注意：application 表要删在最后、member 表要最后建——顺序搞反会报外键错。
  */
@@ -50,6 +51,9 @@ CREATE TABLE IF NOT EXISTS `application` (
     settled_amount  DECIMAL(12,2) NOT NULL DEFAULT 0                               COMMENT '结算金额',
     STATUS          VARCHAR(20) NOT NULL DEFAULT 'DRAFT'                           COMMENT '状态',
     reason          VARCHAR(255)                                                   COMMENT '拒绝/取消原因',
+    approval_route  VARCHAR(20) NOT NULL DEFAULT 'ONE_LEVEL'                       COMMENT '提交时定死的审批路径：ONE_LEVEL/TWO_LEVEL',
+    l1_approver_id  INT                                                            COMMENT '一级审批人（老师，非申请人本人）',
+    l2_approver_id  INT                                                            COMMENT '二级审批人（财务，与一级不同人、非申请人本人）',
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP                             COMMENT '创建时间',
     updated_at      DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     CONSTRAINT fk_app_project FOREIGN KEY (project_id) REFERENCES project(project_id),
