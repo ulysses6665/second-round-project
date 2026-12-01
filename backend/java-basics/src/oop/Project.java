@@ -39,7 +39,7 @@ public class Project {
     public int getAvailable(){
         return available;
     }
-    public int getForzen(){
+    public int getFrozen(){
         return frozen;
     }
     public int getUsed(){
